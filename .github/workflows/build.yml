@@ -70,8 +70,8 @@ jobs:
                   applicationId "com.iosdialer.app"
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
+                  versionCode 2
+                  versionName "2.0"
               }
               buildTypes {
                   release {
@@ -152,6 +152,7 @@ jobs:
               <uses-permission android:name="android.permission.READ_CALL_LOG" />
               <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
               <uses-permission android:name="android.permission.READ_CONTACTS" />
+              <uses-permission android:name="android.permission.WRITE_CONTACTS" />
               <uses-permission android:name="android.permission.READ_PHONE_STATE" />
               <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
               <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -232,32 +233,17 @@ jobs:
               private static IosInCallService service;
               private static Listener listener;
 
-              public static void setService(IosInCallService s) {
-                  service = s;
-              }
-
-              public static void setListener(Listener l) {
-                  listener = l;
-              }
-
-              public static Call getCurrentCall() {
-                  return currentCall;
-              }
-
-              public static void setCurrentCall(Call call) {
-                  currentCall = call;
-              }
+              public static void setService(IosInCallService s) { service = s; }
+              public static void setListener(Listener l) { listener = l; }
+              public static Call getCurrentCall() { return currentCall; }
+              public static void setCurrentCall(Call call) { currentCall = call; }
 
               public static void notifyState(Call call, int state) {
-                  if (listener != null) {
-                      listener.onCallStateChanged(call, state);
-                  }
+                  if (listener != null) listener.onCallStateChanged(call, state);
               }
 
               public static void answer() {
-                  if (currentCall != null) {
-                      currentCall.answer(VideoProfile.STATE_AUDIO_ONLY);
-                  }
+                  if (currentCall != null) currentCall.answer(VideoProfile.STATE_AUDIO_ONLY);
               }
 
               public static void disconnect() {
@@ -271,9 +257,7 @@ jobs:
               }
 
               public static void setMuted(boolean muted) {
-                  if (service != null) {
-                      service.setMuted(muted);
-                  }
+                  if (service != null) service.setMuted(muted);
               }
 
               public static void setSpeaker(boolean speaker) {
@@ -448,7 +432,6 @@ jobs:
                   incomingContainer.setOrientation(LinearLayout.VERTICAL);
                   incomingContainer.setGravity(Gravity.CENTER_HORIZONTAL);
 
-                  // Decline button
                   TextView declineBtn = makeCircleBtn("✕", Color.parseColor("#FF3B30"), 68);
                   declineBtn.setOnClickListener(v -> CallManager.disconnect());
                   incomingContainer.addView(declineBtn);
@@ -457,19 +440,18 @@ jobs:
                   declineLbl.setText("Decline");
                   declineLbl.setTextColor(Color.WHITE);
                   declineLbl.setTextSize(14);
+                  declineLbl.setGravity(Gravity.CENTER);
                   declineLbl.setPadding(0, dp(8), 0, dp(36));
                   incomingContainer.addView(declineLbl);
 
-                  // Slide to Answer bar
                   FrameLayout sliderBox = new FrameLayout(this);
                   GradientDrawable pill = new GradientDrawable();
                   pill.setColor(Color.parseColor("#33FFFFFF"));
                   pill.setCornerRadius(dp(40));
                   sliderBox.setBackground(pill);
-                  LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                  sliderBox.setLayoutParams(new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT, dp(72)
-                  );
-                  sliderBox.setLayoutParams(sLp);
+                  ));
 
                   TextView slideHint = new TextView(this);
                   slideHint.setText("slide to answer  ›");
@@ -513,7 +495,7 @@ jobs:
                       LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                   ));
 
-                  // --- ACTIVE CALL UI (iOS 6-Button Grid + In-Call Keypad + Red End) ---
+                  // --- ACTIVE / OUTGOING CALL UI ---
                   activeContainer = new LinearLayout(this);
                   activeContainer.setOrientation(LinearLayout.VERTICAL);
                   activeContainer.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -541,19 +523,13 @@ jobs:
                       CallManager.setSpeaker(isSpeaker);
                       styleActionCircle(speakerBtn, isSpeaker);
                   });
-                  addIosAction(grid, "+", "add call", v -> {
-                      Intent i = new Intent(this, MainActivity.class);
-                      startActivity(i);
-                  });
+                  addIosAction(grid, "+", "add call", v -> startActivity(new Intent(this, MainActivity.class)));
                   holdBtn = addIosAction(grid, "⏸", "hold", v -> {
                       isHeld = !isHeld;
                       CallManager.toggleHold(isHeld);
                       styleActionCircle(holdBtn, isHeld);
                   });
-                  addIosAction(grid, "👤", "contacts", v -> {
-                      Intent i = new Intent(this, MainActivity.class);
-                      startActivity(i);
-                  });
+                  addIosAction(grid, "👤", "contacts", v -> startActivity(new Intent(this, MainActivity.class)));
 
                   activeContainer.addView(grid);
 
@@ -608,6 +584,7 @@ jobs:
                   tv.setText(label);
                   tv.setTextColor(Color.WHITE);
                   tv.setTextSize(13);
+                  tv.setGravity(Gravity.CENTER);
                   tv.setPadding(0, dp(6), 0, 0);
                   cell.addView(tv);
 
@@ -711,7 +688,9 @@ jobs:
           package com.iosdialer.app;
 
           import android.Manifest;
+          import android.app.AlertDialog;
           import android.app.role.RoleManager;
+          import android.content.ContentProviderOperation;
           import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.database.Cursor;
@@ -750,7 +729,7 @@ jobs:
               private FrameLayout contentArea;
               private LinearLayout defaultBanner;
               private final List<TextView> tabLabels = new ArrayList<>();
-              private int currentTab = 3; // Default to Keypad like iPhone
+              private int currentTab = 3;
               private StringBuilder dialedNumber = new StringBuilder();
               private TextView numberDisplay, addNumberBtn, backspaceBtn;
               private boolean showMissedOnly = false;
@@ -797,15 +776,15 @@ jobs:
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setBackgroundColor(Color.WHITE);
 
-                  // Banner to set as Default Phone App
                   defaultBanner = new LinearLayout(this);
                   defaultBanner.setBackgroundColor(IOS_BLUE);
                   defaultBanner.setPadding(dp(16), dp(10), dp(16), dp(10));
                   defaultBanner.setGravity(Gravity.CENTER);
                   TextView bannerTxt = new TextView(this);
-                  bannerTxt.setText("Tap here to set as Default Phone App (iPhone Call Screen)");
+                  bannerTxt.setText("Tap here to set as Default Phone App (Required for iPhone Call Screen)");
                   bannerTxt.setTextColor(Color.WHITE);
                   bannerTxt.setTextSize(13);
+                  bannerTxt.setGravity(Gravity.CENTER);
                   bannerTxt.setTypeface(null, Typeface.BOLD);
                   defaultBanner.addView(bannerTxt);
                   defaultBanner.setOnClickListener(v -> requestDefaultDialer());
@@ -820,7 +799,6 @@ jobs:
                   divider.setBackgroundColor(Color.parseColor("#D1D1D6"));
                   root.addView(divider, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1));
 
-                  // iOS 5-Tab Bottom Bar
                   LinearLayout tabBar = new LinearLayout(this);
                   tabBar.setOrientation(LinearLayout.HORIZONTAL);
                   tabBar.setBackgroundColor(Color.parseColor("#F9F9F9"));
@@ -888,6 +866,7 @@ jobs:
                       Manifest.permission.CALL_PHONE,
                       Manifest.permission.READ_CALL_LOG,
                       Manifest.permission.READ_CONTACTS,
+                      Manifest.permission.WRITE_CONTACTS,
                       Manifest.permission.READ_PHONE_STATE
                   };
                   List<String> missing = new ArrayList<>();
@@ -921,7 +900,7 @@ jobs:
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setGravity(Gravity.CENTER_HORIZONTAL);
-                  root.setPadding(dp(24), dp(28), dp(24), dp(16));
+                  root.setPadding(dp(24), dp(24), dp(24), dp(16));
 
                   numberDisplay = new TextView(this);
                   numberDisplay.setText(dialedNumber.toString());
@@ -930,21 +909,21 @@ jobs:
                   numberDisplay.setSingleLine(true);
                   numberDisplay.setGravity(Gravity.CENTER);
                   numberDisplay.setMinHeight(dp(48));
-                  root.addView(numberDisplay);
+                  root.addView(numberDisplay, new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                  ));
 
                   addNumberBtn = new TextView(this);
                   addNumberBtn.setText("Add Number");
                   addNumberBtn.setTextColor(IOS_BLUE);
                   addNumberBtn.setTextSize(15);
+                  addNumberBtn.setGravity(Gravity.CENTER);
                   addNumberBtn.setPadding(0, dp(4), 0, dp(18));
                   addNumberBtn.setVisibility(dialedNumber.length() > 0 ? View.VISIBLE : View.INVISIBLE);
-                  addNumberBtn.setOnClickListener(v -> {
-                      Intent i = new Intent(Intent.ACTION_INSERT);
-                      i.setType(ContactsContract.Contacts.CONTENT_TYPE);
-                      i.putExtra(ContactsContract.Intents.Insert.PHONE, dialedNumber.toString());
-                      startActivity(i);
-                  });
-                  root.addView(addNumberBtn);
+                  addNumberBtn.setOnClickListener(v -> showAddContactDialog(dialedNumber.toString()));
+                  root.addView(addNumberBtn, new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                  ));
 
                   String[][][] keys = {
                       {{"1",""}, {"2","A B C"}, {"3","D E F"}},
@@ -973,16 +952,24 @@ jobs:
                           num.setText(k[0]);
                           num.setTextSize(30);
                           num.setTextColor(Color.BLACK);
+                          num.setGravity(Gravity.CENTER);
+                          num.setIncludeFontPadding(false);
                           num.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-                          btn.addView(num);
+                          btn.addView(num, new LinearLayout.LayoutParams(
+                              LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                          ));
 
                           if (!k[1].isEmpty()) {
                               TextView sub = new TextView(this);
                               sub.setText(k[1]);
                               sub.setTextSize(9);
                               sub.setTextColor(Color.BLACK);
+                              sub.setGravity(Gravity.CENTER);
+                              sub.setIncludeFontPadding(false);
                               sub.setTypeface(null, Typeface.BOLD);
-                              btn.addView(sub);
+                              btn.addView(sub, new LinearLayout.LayoutParams(
+                                  LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                              ));
                           }
 
                           btn.setOnClickListener(v -> appendDigit(k[0]));
@@ -994,7 +981,6 @@ jobs:
                       root.addView(row);
                   }
 
-                  // Call & Backspace Row
                   LinearLayout bottomRow = new LinearLayout(this);
                   bottomRow.setOrientation(LinearLayout.HORIZONTAL);
                   bottomRow.setGravity(Gravity.CENTER);
@@ -1023,7 +1009,7 @@ jobs:
                   backspaceBtn = new TextView(this);
                   backspaceBtn.setText("⌫");
                   backspaceBtn.setTextSize(24);
-                  backspaceBtn.setTextColor(Color.parseColor("#8E8E93"));
+                  backspaceBtn.setTextColor(IOS_SUBTEXT);
                   backspaceBtn.setGravity(Gravity.CENTER);
                   backspaceBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(74), dp(74)));
                   backspaceBtn.setVisibility(dialedNumber.length() > 0 ? View.VISIBLE : View.INVISIBLE);
@@ -1042,6 +1028,64 @@ jobs:
 
                   root.addView(bottomRow);
                   return root;
+              }
+
+              private void showAddContactDialog(String prefillNumber) {
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(dp(20), dp(16), dp(20), dp(8));
+
+                  EditText nameInput = new EditText(this);
+                  nameInput.setHint("First & Last Name");
+                  box.addView(nameInput);
+
+                  EditText phoneInput = new EditText(this);
+                  phoneInput.setHint("Phone Number");
+                  phoneInput.setText(prefillNumber);
+                  box.addView(phoneInput);
+
+                  new AlertDialog.Builder(this)
+                      .setTitle("New Contact")
+                      .setView(box)
+                      .setPositiveButton("Save", (d, w) -> {
+                          String name = nameInput.getText().toString().trim();
+                          String phone = phoneInput.getText().toString().trim();
+                          if (!name.isEmpty() && !phone.isEmpty()) {
+                              saveContactInApp(name, phone);
+                          }
+                      })
+                      .setNegativeButton("Cancel", null)
+                      .show();
+              }
+
+              private void saveContactInApp(String name, String phone) {
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CONTACTS)
+                          != PackageManager.PERMISSION_GRANTED) {
+                      requestNeededPermissions();
+                      return;
+                  }
+                  try {
+                      ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+                      ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                          .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                          .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                          .build());
+                      ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                          .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                          .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                          .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                          .build());
+                      ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                          .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                          .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                          .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                          .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                          .build());
+                      getContentResolver().applyBatch(ContactsContract.AUTHORITY, ops);
+                      Toast.makeText(this, "Contact Saved", Toast.LENGTH_SHORT).show();
+                  } catch (Exception e) {
+                      Toast.makeText(this, "Could not save contact", Toast.LENGTH_SHORT).show();
+                  }
               }
 
               private void appendDigit(String d) {
@@ -1071,7 +1115,6 @@ jobs:
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setPadding(dp(16), dp(14), dp(16), 0);
 
-                  // iOS Segmented Control (All | Missed)
                   LinearLayout segBox = new LinearLayout(this);
                   segBox.setGravity(Gravity.CENTER);
                   GradientDrawable segBg = new GradientDrawable();
@@ -1092,8 +1135,7 @@ jobs:
                   topWrap.addView(segBox);
                   root.addView(topWrap);
 
-                  TextView header = makeLargeTitle("Recents");
-                  root.addView(header);
+                  root.addView(makeLargeTitle("Recents"));
 
                   ScrollView sv = new ScrollView(this);
                   LinearLayout list = new LinearLayout(this);
@@ -1155,7 +1197,21 @@ jobs:
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setPadding(dp(16), dp(14), dp(16), 0);
 
-                  root.addView(makeLargeTitle("Contacts"));
+                  LinearLayout headerRow = new LinearLayout(this);
+                  headerRow.setOrientation(LinearLayout.HORIZONTAL);
+                  headerRow.setGravity(Gravity.CENTER_VERTICAL);
+                  TextView title = makeLargeTitle("Contacts");
+                  title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                  headerRow.addView(title);
+
+                  TextView plusBtn = new TextView(this);
+                  plusBtn.setText("+");
+                  plusBtn.setTextSize(30);
+                  plusBtn.setTextColor(IOS_BLUE);
+                  plusBtn.setPadding(dp(12), 0, dp(4), 0);
+                  plusBtn.setOnClickListener(v -> showAddContactDialog(""));
+                  headerRow.addView(plusBtn);
+                  root.addView(headerRow);
 
                   EditText search = new EditText(this);
                   search.setHint("Search");
@@ -1245,7 +1301,7 @@ jobs:
                           c.close();
                       }
                       if (count == 0) {
-                          list.addView(makeEmptyNote("No Favorites yet.\nStar any contact in your Contacts app to see them here."));
+                          list.addView(makeEmptyNote("No Favorites yet.\nStar any contact to see them here."));
                       }
                   } else {
                       list.addView(makeEmptyNote("Allow Contacts permission to view Favorites."));
@@ -1279,13 +1335,7 @@ jobs:
                   bg.setStroke(dp(1), IOS_BLUE);
                   bg.setCornerRadius(dp(10));
                   btn.setBackground(bg);
-                  btn.setOnClickListener(v -> {
-                      try {
-                          startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("voicemail:")));
-                      } catch (Exception e) {
-                          Toast.makeText(this, "Voicemail not configured by carrier", Toast.LENGTH_SHORT).show();
-                      }
-                  });
+                  btn.setOnClickListener(v -> makeCall("123"));
                   center.addView(btn);
                   root.addView(center);
                   return root;
@@ -1364,7 +1414,14 @@ jobs:
                       requestNeededPermissions();
                       return;
                   }
-                  Intent intent = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)));
+                  TelecomManager tm = (TelecomManager) getSystemService(TELECOM_SERVICE);
+                  if (tm != null) {
+                      try {
+                          tm.placeCall(Uri.fromParts("tel", number.trim(), null), new Bundle());
+                          return;
+                      } catch (SecurityException ignored) {}
+                  }
+                  Intent intent = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number.trim())));
                   startActivity(intent);
               }
           }
@@ -1376,5 +1433,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: iPhoneDialer-APK
+          name: iPhoneDialer-APK-v2
           path: app/build/outputs/apk/debug/app-debug.apk
+
